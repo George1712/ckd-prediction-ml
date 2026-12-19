@@ -1,0 +1,11 @@
+Metric,Value
+Original Records,400
+Final Records,400
+Total Features,24
+Continuous Numerical Features,11
+Ordinal Features,3
+Nominal Categorical Features,10
+Missing Values,1012
+Duplicate Records,0
+Records Containing Outliers,127
+Missing Target Values,0
