@@ -3,6 +3,8 @@ pandas
 matplotlib
 seaborn
 scikit-learn
+xgboost
+catboost
 jupyter
 ipykernel
 streamlit

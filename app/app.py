@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import joblib
 import streamlit as st
 import pandas as pd
 
@@ -10,11 +13,26 @@ from src.visualization import (
 from src.preprocessing import prepare_data
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+MODEL_PATH = PROJECT_ROOT / "models" / "ckd_model.joblib"
+
+
+@st.cache_resource
+def load_model_artifact():
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Saved model not found at {MODEL_PATH}. "
+            "Run notebooks/02_visualization_preprocessing.ipynb and "
+            "notebooks/03_modeling_evaluation.ipynb first."
+        )
+    return joblib.load(MODEL_PATH)
+
+
 # ---------------- PAGE CONFIG ----------------
 
 st.set_page_config(
-    page_title="Data Explorer",
-    page_icon="📊",
+    page_title="CKD Prediction and Data Explorer",
+    page_icon=":material/monitor_heart:",
     layout="wide"
 )
 
@@ -71,14 +89,13 @@ st.markdown("""
 # ---------------- HEADER ----------------
 
 st.markdown(
-    '<p class="main-title">📊 Data Explorer</p>',
+    '<p class="main-title">CKD Prediction & Data Explorer</p>',
     unsafe_allow_html=True
 )
 
 st.markdown(
     '<p class="subtitle">'
-    'Upload your dataset, explore its structure, '
-    'and create interactive visualizations.'
+    'Predict chronic kidney disease or explore and visualize your data.'
     '</p>',
     unsafe_allow_html=True
 )
@@ -89,10 +106,130 @@ st.divider()
 # ---------------- SIDEBAR ----------------
 
 with st.sidebar:
-    st.title("🧭 Data Explorer")
-    st.caption("Explore and visualize your data")
+    selected_page = st.radio(
+        "Choose a page",
+        ["CKD Prediction", "Data Explorer"],
+        index=0,
+    )
 
     st.markdown("---")
+
+if selected_page == "CKD Prediction":
+    st.subheader("Patient measurements")
+    st.caption(
+        "Enter the features selected during model training. "
+        "This model is for educational use and is not a medical diagnosis."
+    )
+
+    try:
+        artifact = load_model_artifact()
+    except FileNotFoundError as error:
+        st.error(str(error))
+        st.stop()
+
+    with st.sidebar:
+        st.title("CKD model")
+        st.write(f"**Selected algorithm:** {artifact['model_name']}")
+        st.metric(
+            "Cross-validation macro F1",
+            f"{artifact['cv_results'].iloc[0]['cv_f1_macro_mean']:.3f}",
+        )
+        st.metric("Test accuracy", f"{artifact['test_metrics']['accuracy']:.3f}")
+        st.metric("Test macro F1", f"{artifact['test_metrics']['f1_macro']:.3f}")
+        if st.button("Reload saved model", icon=":material/refresh:"):
+            load_model_artifact.clear()
+            st.rerun()
+
+    with st.form("ckd_prediction_form"):
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            sod = st.number_input(
+                "Sodium (sod)", min_value=100.0, max_value=180.0, value=138.0
+            )
+            hemo = st.number_input(
+                "Hemoglobin (hemo)", min_value=3.0, max_value=20.0, value=13.0
+            )
+            pcv = st.number_input(
+                "Packed cell volume (pcv)", min_value=5.0, max_value=60.0, value=40.0
+            )
+        with col2:
+            rbcc = st.number_input(
+                "Red blood cell count (rbcc)", min_value=2.0, max_value=8.0, value=4.5
+            )
+            sg = st.selectbox(
+                "Specific gravity (sg)", [1.005, 1.010, 1.015, 1.020, 1.025], index=3
+            )
+            al = st.selectbox("Albumin (al)", [0, 1, 2, 3, 4, 5], index=0)
+        with col3:
+            htn = st.selectbox("Hypertension (htn)", ["no", "yes"])
+            dm = st.selectbox("Diabetes mellitus (dm)", ["no", "yes"])
+
+        submitted = st.form_submit_button("Predict", type="primary")
+
+    if submitted:
+        input_data = pd.DataFrame(
+            [{
+                "age": 50.0,
+                "bp": 80.0,
+                "sg": sg,
+                "al": al,
+                "su": 0.0,
+                "rbc": "normal",
+                "pc": "normal",
+                "pcc": "notpresent",
+                "ba": "notpresent",
+                "bgr": 120.0,
+                "bu": 40.0,
+                "sc": 1.2,
+                "sod": sod,
+                "pot": 4.5,
+                "hemo": hemo,
+                "pcv": pcv,
+                "wbcc": 8000.0,
+                "rbcc": rbcc,
+                "htn": htn,
+                "dm": dm,
+                "cad": "no",
+                "appet": "good",
+                "pe": "no",
+                "ane": "no",
+            }],
+            columns=artifact["input_columns"],
+        )
+
+        try:
+            transformed = artifact["preprocessing_pipeline"].transform(input_data)
+            if hasattr(transformed, "toarray"):
+                transformed = transformed.toarray()
+            prediction_input = pd.DataFrame(
+                transformed,
+                columns=artifact["selected_feature_names"],
+            )
+            model = artifact["model"]
+            prediction = model.predict(prediction_input)[0]
+
+            if str(prediction).strip().lower() == "ckd":
+                st.error("Model prediction: **CKD**")
+            elif str(prediction).strip().lower() == "notckd":
+                st.success("Model prediction: **No CKD**")
+            else:
+                st.info(f"Predicted class: **{prediction}**")
+
+            if hasattr(model, "predict_proba"):
+                probabilities = model.predict_proba(prediction_input)[0]
+                class_index = list(model.classes_).index(prediction)
+                st.metric(
+                    "Model-estimated probability",
+                    f"{probabilities[class_index]:.1%}",
+                )
+        except (KeyError, ValueError) as error:
+            st.error(f"Unable to create a prediction: {error}")
+
+    st.stop()
+
+with st.sidebar:
+    st.title("🧭 Data Explorer")
+    st.caption("Explore and visualize your data")
 
     st.markdown("### 📁 Upload Dataset")
 
